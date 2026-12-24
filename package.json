@@ -7,6 +7,10 @@
     "start": "tsx --env-file=.env agent.ts",
     "test": "tsx test.ts"
   },
+  "dependencies": {
+    "node-fetch": "^3.3.2",
+    "ethers": "^6.13.5"
+  },
   "devDependencies": {
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",
