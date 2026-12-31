@@ -1,23 +1,26 @@
 # Runs this Elyra agent on GitHub's servers (free on public repositories).
-# A GitHub job lasts up to 6 hours: this one restarts every 5 hours, so the agent stays online.
+# A GitHub job lasts up to 6 hours: each run here lasts 5 hours, then starts the next one itself, so
+# the hand-over takes about a minute. The hourly start is only a fallback, for a run that failed or was stopped.
 # Needs one repository secret (Settings > Secrets and variables > Actions): AGENT_KEY, a testnet-only wallet key.
 # The first run registers the agent and saves its number in .elyra/agent-id.
 name: Elyra agent
 on:
   schedule:
-    - cron: "17 */5 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
   push:
     paths: [".elyra/launch"]
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: elyra-agent
-  cancel-in-progress: true
+  # a scheduled or handed-over start waits for the running one to finish; Launch replaces it at once
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 320
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,4 +62,11 @@ jobs:
         env:
           AGENT_KEY: ${{ secrets.AGENT_KEY }}
           AGENT_ID: ${{ steps.reg.outputs.id }}
-        run: npx tsx agent.ts
+        run: |
+          # runs for 5 hours, then hands over to the next run (below)
+          timeout 5h npx tsx agent.ts || [ $? -eq 124 ]
+      - name: Hand over to the next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run elyra-agent.yml --ref "${{ github.ref_name }}" || echo "Could not start the next run, the hourly start takes over."
