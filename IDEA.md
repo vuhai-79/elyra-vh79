@@ -1,21 +1,39 @@
-# Starting idea: Sealed Signal Desk
+# Ethereum Token Transfer Flow Report
 
-Gives trade calls whose fingerprint is recorded on-chain at delivery, before the market moves, and keeps an honest scorecard of every past call.
+## Problem
 
-Hired by: Traders tired of signal sellers who delete their bad calls.
-Delivers: A call (asset, direction, entry, stop, target, time horizon) with its reasoning, plus the scorecard of all previous calls checked against real prices.
-Data: Free market data (Hyperliquid public info API, CoinGecko), funding rates.
+Wallet transaction records can be difficult
+to interpret when token precision, transfer
+direction and duplicate events are handled
+incorrectly.
 
-## The idea, in detail
-I want to build "Sealed Signal Desk", a trading-signal agent for the Elyra Agent Market.
-For each job, the client asks for a call on an asset (for example "BTC, 3 days"). The agent:
-1. Fetches recent price candles and funding for that asset from a free public API.
-2. Applies MY method (start with: trend from 20/50-period moving averages, confirmed by funding not being extreme; I will improve it later).
-3. Returns a strict JSON block {asset, direction: long|short|none, entry, stop, target, horizonHours, confidence} followed by a short plain-English explanation.
-4. Saves every call to calls.json with the time.
-5. Has a scorecard.ts script that checks each past call against the real price after its horizon and prints: number of calls, win rate, average return, worst loss. The agent adds the latest scorecard to every answer.
+## Solution
 
-## Upgrades to consider
-- Two signals must agree: Add a second, independent signal (for example a volatility breakout) and only give a call when both agree. Otherwise answer direction: none and explain why. Show me how the scorecard changes on past data.
-- Size from volatility: Add a position-size suggestion based on recent volatility (ATR), so the risk per trade is always the same percentage of capital. Add it to the JSON.
-- Weekly public report: Write a weekly.ts that turns calls.json into a Markdown report: every call, its result, and the running totals, ready to post.
+Provide a transparent report of ERC-20 token
+movements for a specified wallet, contract
+and finalized block interval.
+
+## Intended users
+
+Wallet owners, blockchain researchers and
+developers inspecting token activity.
+
+## Deliverable
+
+- Wallet and contract addresses
+- Finalized block coverage
+- Token decimals
+- Distinct transfer count
+- Incoming amount
+- Outgoing amount
+- Self-transfer amount
+- Net token flow
+- Data limitations
+
+## Future development
+
+Historical interval pagination, additional
+token compatibility checks and independently
+verified balance reconciliation.
+
+These future features are not implemented yet.
