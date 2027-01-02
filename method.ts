@@ -1,80 +1,95 @@
-/*
- * METHOD · the heart of your agent: what it does with the data.
- * This implementation performs a wallet performance analysis.
- * It:
- * 1. Parses the wallet address from the request.
- * 2. Retrieves all recent transactions, price history, and the Fear & Greed index.
- * 3. For each transaction it fetches the token price at the time of the transfer.
- * 4. Calculates the net USD value change for the last 30 days, 90 days, and since the first transaction in the data set.
- * 5. Builds a concise report with the numbers, a short summary, and a disclaimer.
- */
-import { fetchData } from "./data.js";
-import { render, type Findings } from "./report.js";
-import { ethers } from "ethers";
+import {
+  ADDRESS,
+  fetchData,
+  rpc,
+  type Rpc,
+} from "./data.js";
 
-/** Helper: fetch token price at a specific unix timestamp using CoinGecko */
-async function fetchPriceAt(tokenIdOrAddress: string, timestamp: number): Promise<number> {
-  const isAddress = tokenIdOrAddress.startsWith("0x");
-  let url: string;
-  if (isAddress) {
-    // Use contract address endpoint (Ethereum chain by default)
-    url = `https://api.coingecko.com/api/v3/coins/ethereum/contract/${tokenIdOrAddress}/market_chart/range?vs_currency=usd&from=${timestamp}&to=${timestamp + 86400}`;
-  } else {
-    url = `https://api.coingecko.com/api/v3/coins/${tokenIdOrAddress}/market_chart/range?vs_currency=usd&from=${timestamp}&to=${timestamp + 86400}`;
+import { render } from "./report.js";
+
+export function parseRequest(request: string) {
+  const parts = request.trim().split(/\s+/);
+  const [wallet, token, n = "64"] = parts;
+
+  const blocks = Number(n);
+
+  if (
+    parts.length < 2 ||
+    parts.length > 3 ||
+    !ADDRESS.test(wallet) ||
+    !ADDRESS.test(token) ||
+    !/^\d+$/.test(n) ||
+    !Number.isInteger(blocks) ||
+    blocks < 1 ||
+    blocks > 128
+  ) {
+    throw new Error(
+      "Use: <wallet> <ERC20 contract> [1-128 blocks]"
+    );
   }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`CoinGecko price fetch failed: ${res.status}`);
-  const json = await res.json();
-  if (!json.prices || json.prices.length === 0) throw new Error("CoinGecko returned no price data");
-  const price = json.prices[0][1];
-  return Number(price);
+
+  return { wallet, token, blocks };
 }
 
-/** Main method called by the agent */
-export async function run(request: string): Promise<string> {
-  // 1. Get the raw data for the wallet
-  const data = await fetchData(request);
-  const now = Math.floor(Date.now() / 1000);
+export function formatAmount(
+  value: bigint,
+  decimals: number
+): string {
+  const negative = value < 0n;
 
-  // 2. Group transactions by time window
-  const txs = data.transactions;
-  const thirtyDaysAgo = now - 30 * 24 * 60 * 60;
-  const ninetyDaysAgo = now - 90 * 24 * 60 * 60;
+  const digits = (negative ? -value : value)
+    .toString()
+    .padStart(decimals + 1, "0");
 
-  // Helper to calculate net USD for a set of txs
-  async function calcNetUsd(txList: typeof txs): Promise<number> {
-    let net = 0;
-    for (const tx of txList) {
-      // Resolve token id for CoinGecko
-      const tokenId = tx.token.toLowerCase() === "0x0000000000000000000000000000000000000000" ? "ethereum" : tx.token;
-      const price = await fetchPriceAt(tokenId, tx.timestamp);
-      const amount = Number(tx.amount) / 10 ** (tx.token === "ETH" ? 18 : 18); // assume 18 decimals for simplicity
-      const usd = amount * price;
-      net += tx.direction === "in" ? usd : -usd;
-    }
-    return net;
-  }
+  const result =
+    decimals === 0
+      ? digits
+      : digits.slice(0, -decimals) +
+        "." +
+        digits.slice(-decimals);
 
-  const net30 = await calcNetUsd(txs.filter(t => t.timestamp >= thirtyDaysAgo));
-  const net90 = await calcNetUsd(txs.filter(t => t.timestamp >= ninetyDaysAgo));
-  const netAll = await calcNetUsd(txs);
+  return (negative ? "-" : "") + result;
+}
 
-  // 3. Build findings
-  const findings: Findings = {
-    title: `Wallet performance for ${data.address}`,
+export async function run(
+  request: string,
+  call: Rpc = rpc
+): Promise<string> {
+  const { wallet, token, blocks } =
+    parseRequest(request);
+
+  const d = await fetchData(
+    wallet,
+    token,
+    blocks,
+    call
+  );
+
+  const fmt = (v: bigint) =>
+    formatAmount(v, d.decimals);
+
+  return render({
+    title: "Ethereum token transfer flow",
+
     points: [
-      `Net USD change last 30 days: ${net30.toFixed(2)}`,
-      `Net USD change last 90 days: ${net90.toFixed(2)}`,
-      `Net USD change since first transaction: ${netAll.toFixed(2)}`,
-      `Fear & Greed index: ${data.fearGreed?.value} (${data.fearGreed?.classification})`,
-      `Disclaimer: Past performance does not guarantee future results.`,
+      "Wallet: " + d.wallet,
+      "Token contract: " + d.token,
+      "Finalized block range: " + d.start + "–" + d.end,
+      "Token decimals: " + d.decimals,
+      "Distinct transfer events: " + d.count,
+      "Incoming: " + fmt(d.incoming),
+      "Outgoing: " + fmt(d.outgoing),
+      "Self-transferred: " + fmt(d.self),
+      "Net transfer flow: " +
+        fmt(d.incoming - d.outgoing),
+      "This is token movement, not investment PnL or current balance.",
     ],
-    evidence: [
-      `Calculated using ${txs.length} transactions and CoinGecko price data at transfer times.`,
-      `Fear & Greed index fetched from alternative.me.`,
-    ],
-    data,
-  };
 
-  return render(findings);
+    evidence: [
+      "Ethereum mainnet JSON-RPC; wallet-filtered Transfer events.",
+      "Self-transfers counted once and excluded from net flow.",
+      "Only the selected contract and stated block range are covered.",
+      "No native ETH, NFT transfers, USD valuation or cost basis.",
+    ],
+  });
 }
