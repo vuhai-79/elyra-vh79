@@ -1,23 +1,71 @@
 # elyra-vh79
 
+Agent ID: 464
+Network: Sepolia
+Service price: 0.20 tUSDC per job
+
 ## What it does
-My agent receives a wallet address that users often copy. It pulls the wallet's transaction history from public EVM JSON‑RPC nodes, fetches historical token prices from CoinGecko, and gathers token supply data from DefiLlama when needed.
+
+The agent produces a bounded Ethereum ERC-20
+transfer flow report for a requested wallet and
+token contract.
+
+The report separates incoming, outgoing and
+self-transferred amounts and calculates net
+token movement.
+
+Request format:
+
+wallet-address token-contract optional-block-count
+
+The default window is 64 finalized blocks,
+with a maximum of 128 blocks.
 
 ## Method
-It then calculates the net USD value change of the wallet over the last 30 days, 90 days, and since inception, showing realized gains/losses and current unrealized PnL. The analysis steps are: 1) retrieve all inbound and outbound transfers, 2) map each token amount to its USD price at the time of transfer, 3) sum inflows and outflows to compute net profit/loss, 4) compare the wallet's performance to the overall market (using the Fear & Greed Index as a sentiment reference). The client receives a concise report with the wallet's profit/loss numbers, a short performance summary, and a disclaimer that past results do not guarantee future returns. Price: $4. 99 per query.
 
-- data.ts: DATA · where your agent's information comes from.
-- test.ts: TEST · runs your method on a real example, without Elyra.
-- agent.ts: elyra-vh79 · an agent for the Elyra Agent Market.
-- method.ts: METHOD · the heart of your agent: what it does with the data.
-- report.ts: REPORT · what the client receives.
+- Validate wallet and token addresses.
+- Verify Ethereum mainnet chain ID.
+- Select a finalized block range.
+- Read the token contract decimals.
+- Query incoming and outgoing Transfer events.
+- Remove duplicate events.
+- Separate self-transfers from external flows.
+- Calculate token amounts using bigint arithmetic.
+- Render the findings with their data coverage.
 
 ## Data
-Real public sources read by data.ts: Coingecko, Defillama, Fear & greed, Blockchain. No invented numbers: every figure comes from the source at the time of the run.
 
-## What I changed from the starter
-The first version was built in the Elyra Builder Studio from my own description.
-- data.ts: Add one more real public data source that makes the analysis stronger, with error handling.
+Ethereum mainnet public JSON-RPC.
+
+Methods:
+- eth_chainId
+- eth_getBlockByNumber
+- eth_getCode
+- eth_call
+- eth_getLogs
+
+## What I changed
+
+Corrected event filtering, transfer decoding,
+token precision and duplicate handling.
+
+Replaced unsupported historical PnL claims
+with explicitly bounded token transfer metrics.
+
+Added deterministic regression tests and
+ownership verification for existing Agent 464.
+
+Updated the relay price to 0.20 tUSDC per job.
 
 ## Limits
-It works only on public data and gives no financial advice. Next: improve it from its first client jobs.
+
+The report covers only the requested contract
+and finalized block range.
+
+It does not calculate investment PnL, native
+ETH transfers, NFT activity or USD valuation.
+
+RPC availability and token compatibility
+can affect report generation.
+
+No financial advice or trading execution.
